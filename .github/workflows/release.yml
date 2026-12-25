@@ -1,0 +1,29 @@
+name: Signed Android releases
+on:
+  push:
+    branches: [main]
+    paths: ['NashBudget-*.apk']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=$(ls NashBudget-*.apk | sort -V | tail -1)
+          [[ "$apk" =~ ^NashBudget-([0-9]+\.[0-9]+\.[0-9]+)\.apk$ ]]
+          v="${BASH_REMATCH[1]}"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" | tee /tmp/cert
+          grep -F 'certificate SHA-256 digest: ec2aaafc974a8c972e3721c3e8fadbf410a3188e6ee9f88b87d82354dee4945b' /tmp/cert
+          sha256sum "$apk" | tee "$apk.sha256"
+          gh release create "v$v" "$apk" "$apk.sha256" --target "$GITHUB_SHA" --title "Наш бюджет $v" --notes "Android. Скачайте APK и установите поверх предыдущей версии. Вход в GitHub не требуется."
+          gh release view "v$v" --json assets --jq '.assets[].url'
